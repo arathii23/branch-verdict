@@ -1,0 +1,8 @@
+{
+  "title": "Branch Verdict self-review",
+  "description": "Check whether Branch Verdict preserves mixed results instead of drawing a conclusion from one successful run.",
+  "checks": [
+    { "name": "Recognize a pass/fail/pass check as flaky", "command": "node", "args": ["{configDir}/repeat-contract.mjs"], "timeoutMs": 60000 },
+    { "name": "Parse the comparison CLI", "command": "node", "args": ["--check", "src/cli.mjs"] }
+  ]
+}
