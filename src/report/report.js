@@ -12,6 +12,7 @@ const outcomes = {
   passed: ['Passed', 'good'],
   failed: ['Failed', 'bad'],
   timeout: ['Timed out', 'warn'],
+  flaky: ['Flaky', 'warn'],
   error: ['Could not run', 'warn'],
   skipped: ['Skipped', 'warn'],
   fixed: ['Fixed', 'good'],
@@ -158,11 +159,7 @@ function addOutput(container, name, output, truncated) {
   container.append(element('p', label, 'log-label'), content);
 }
 
-function addResult(container, step, result) {
-  const [label, color] = outcomes[result.status];
-  const title = element('div', '', 'result-title');
-  title.append(element('h3', step.name), element('span', label, color));
-  container.append(title);
+function addRunDetails(container, step, result) {
   const details = [];
   if (result.durationMs !== undefined) details.push(`${result.durationMs} ms`);
   if (result.exitCode != null && result.exitCode >= 0) details.push(`Exit ${result.exitCode}`);
@@ -170,9 +167,36 @@ function addResult(container, step, result) {
   if (result.status === 'timeout') details.push(`Limit ${step.timeoutMs} ms`);
   if (details.length) container.append(element('p', details.join(' · '), 'result-meta'));
   if (result.error) container.append(element('p', result.error, 'blocker'));
-  container.append(element('code', commandText(step), 'command'));
   addOutput(container, 'stdout', result.stdout, result.stdoutTruncated);
   addOutput(container, 'stderr', result.stderr, result.stderrTruncated);
+}
+
+function addResult(container, step, result) {
+  const [label, color] = outcomes[result.status];
+  const title = element('div', '', 'result-title');
+  title.append(element('h3', step.name), element('span', label, color));
+  container.append(title, element('code', commandText(step), 'command'));
+
+  if (!result.attempts) {
+    addRunDetails(container, step, result);
+    return;
+  }
+
+  const { attempts } = result;
+  container.append(element('p', `${attempts.length} attempts · ${result.durationMs} ms total`, 'result-meta'));
+  const firstUnsuccessful = attempts.findIndex(({ status }) => status !== 'passed');
+  for (const [index, attempt] of attempts.entries()) {
+    const [attemptLabel, attemptColor] = outcomes[attempt.status];
+    const detail = element('details', '', 'attempt');
+    const heading = element('summary', `Attempt ${index + 1}`);
+    heading.append(element('span', attemptLabel, attemptColor));
+    detail.append(heading);
+    detail.open = index === Math.max(0, firstUnsuccessful);
+    const contents = element('div', '', 'attempt-details');
+    addRunDetails(contents, step, attempt);
+    detail.append(contents);
+    container.append(detail);
+  }
 }
 
 function renderCheck(revision) {
@@ -184,7 +208,7 @@ function renderCheck(revision) {
     detail.append(element('summary', 'Show setup failure', 'command'));
     addResult(detail, report.setup[setupIndex], revision.setup[setupIndex]);
     evidenceBody.append(detail);
-  } else if (!result.stdout && !result.stderr) {
+  } else if (!result.attempts && !result.stdout && !result.stderr) {
     evidenceBody.append(element('p', 'The command produced no output.', 'evidence-note'));
   }
 }
@@ -279,7 +303,13 @@ function renderDecision() {
     const decision = candidate ? `Selected **${markdownText(candidate.label)}**` : 'Decision deferred';
     const notes = document.querySelector('#decision-notes').value.trim();
     const rows = report.checks.map((check, index) => {
-      const labels = revisions.map((revision) => outcomes[revision.outcomes?.[index] ?? revision.checks[index].status][0]);
+      const labels = revisions.map((revision) => {
+        const result = revision.checks[index];
+        const [label] = outcomes[revision.outcomes?.[index] ?? result.status];
+        if (!result.attempts) return label;
+        const passed = result.attempts.filter(({ status }) => status === 'passed').length;
+        return `${label} (${passed}/${result.attempts.length} passed)`;
+      });
       return `| ${[markdownText(check.name), ...labels].join(' | ')} |`;
     });
     const markdown = [
@@ -308,6 +338,12 @@ renderCards();
 renderMatrix();
 renderDecision();
 
-const regression = report.candidates.findIndex((candidate) => candidate.outcomes.includes('regressed'));
-if (regression === -1) showEvidence(0, 0, 'check');
-else showEvidence(regression + 1, report.candidates[regression].outcomes.indexOf('regressed'), 'check');
+const highlight = ['regressed', 'inconclusive'].find((outcome) => (
+  report.candidates.some((candidate) => candidate.outcomes.includes(outcome))
+));
+if (highlight) {
+  const candidate = report.candidates.findIndex(({ outcomes }) => outcomes.includes(highlight));
+  showEvidence(candidate + 1, report.candidates[candidate].outcomes.indexOf(highlight), 'check');
+} else {
+  showEvidence(0, 0, 'check');
+}

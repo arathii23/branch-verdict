@@ -94,6 +94,11 @@ tbody th { font-weight: 580; line-height: 1.4; }
 .result-meta { margin-top: 8px; color: var(--muted); font-size: 13px; }
 .blocker { margin-top: 11px; color: var(--amber); font-size: 13px; }
 .command { display: block; margin-top: 12px; color: var(--accent); font-size: 12px; overflow-wrap: anywhere; }
+.attempt { margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-inset); }
+.attempt summary { cursor: pointer; padding: 9px 11px; font-size: 13px; font-weight: 620; }
+.attempt summary span { margin-left: 12px; }
+.attempt-details { padding: 0 11px 11px; }
+.attempt-details .result-meta { margin-top: 1px; }
 .log-label { margin-top: 14px; color: var(--muted); font-family: var(--mono); font-size: 11px; }
 .output { max-height: 360px; margin-top: 6px; padding: 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-inset); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .patch { white-space: pre; }

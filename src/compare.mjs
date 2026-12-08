@@ -11,6 +11,7 @@ for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE
 
 const knownOutcomes = new Set(['passed', 'failed']);
 const maximumTimeout = 2_147_483_647;
+const maximumAttempts = 20;
 
 export async function git(cwd, args, signal, limit = 131_072) {
   const result = await runProcess('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
@@ -46,9 +47,16 @@ function parseSteps(steps, section) {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > maximumTimeout) {
       throw new Error(`${location}.timeoutMs must be a positive integer no larger than ${maximumTimeout}.`);
     }
+    if (section === 'setup' && Object.hasOwn(step, 'attempts')) {
+      throw new Error(`${location}.attempts is available for checks only.`);
+    }
+    const attempts = Object.hasOwn(step, 'attempts') ? step.attempts : 1;
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > maximumAttempts) {
+      throw new Error(`${location}.attempts must be an integer between 1 and ${maximumAttempts}.`);
+    }
 
     names.add(name.trim());
-    return { name: name.trim(), command, args, timeoutMs };
+    return { name: name.trim(), command, args, timeoutMs, ...(section === 'checks' && { attempts }) };
   });
 }
 
@@ -112,6 +120,19 @@ async function readDiff(repo, base, candidate, signal) {
   };
 }
 
+function summarizeAttempts(attempts) {
+  const statuses = new Set(attempts.map(({ status }) => status));
+  let status = attempts[0].status;
+  if (statuses.has('error')) status = 'error';
+  else if (statuses.has('timeout')) status = 'timeout';
+  else if (statuses.size > 1) status = 'flaky';
+
+  return {
+    status, attempts,
+    durationMs: attempts.reduce((total, result) => total + result.durationMs, 0),
+  };
+}
+
 async function runRevision(repo, workspace, revision, config, signal) {
   await git(repo, ['worktree', 'add', '--quiet', '--detach', workspace, revision.commit], signal);
 
@@ -135,9 +156,16 @@ async function runRevision(repo, workspace, revision, config, signal) {
 
   const checks = [];
   for (const step of config.checks) {
-    checks.push(blockedBy
-      ? { status: 'skipped', error: `Setup did not pass: ${blockedBy}` }
-      : await runStep(step));
+    if (blockedBy) {
+      checks.push({ status: 'skipped', error: `Setup did not pass: ${blockedBy}` });
+      continue;
+    }
+
+    const attempts = [];
+    for (let index = 0; index < step.attempts; index++) {
+      attempts.push(await runStep(step));
+    }
+    checks.push(attempts.length === 1 ? attempts[0] : summarizeAttempts(attempts));
   }
 
   return { ...revision, setup, checks };
@@ -177,7 +205,7 @@ export async function compare({ repo, base, candidates, checks, signal, progress
     }
 
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       title: config.title || basename(source),
       description: config.description,
       createdAt: new Date().toISOString(),

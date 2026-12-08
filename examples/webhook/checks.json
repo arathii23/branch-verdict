@@ -4,7 +4,7 @@
   "checks": [
     { "name": "Process a new event", "command": "node", "args": ["{configDir}/contract.mjs", "initial"] },
     { "name": "Ignore a completed duplicate", "command": "node", "args": ["{configDir}/contract.mjs", "completed"] },
-    { "name": "Dispatch concurrent duplicates once", "command": "node", "args": ["{configDir}/contract.mjs", "concurrent"] },
+    { "name": "Dispatch concurrent duplicates once", "command": "node", "args": ["{configDir}/contract.mjs", "concurrent"], "attempts": 3 },
     { "name": "Retry after a dispatch failure", "command": "node", "args": ["{configDir}/contract.mjs", "retry"] },
     { "name": "Keep unrelated events independent", "command": "node", "args": ["{configDir}/contract.mjs", "independent"] }
   ]

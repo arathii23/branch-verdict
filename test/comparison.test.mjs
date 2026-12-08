@@ -73,7 +73,7 @@ test('setup failures skip checks in clean copies and leave the source uncommitte
       name: 'Prepare', command: process.execPath,
       args: ['-e', 'const text = require("node:fs").readFileSync("value.txt", "utf8"); console.log(text); process.exit(1)'],
     }],
-    checks: [{ name: 'Should be skipped', command: process.execPath, args: ['-e', 'process.exit(0)'] }],
+    checks: [{ name: 'Should be skipped', command: process.execPath, args: ['-e', 'process.exit(0)'], attempts: 3 }],
   }));
 
   const report = await compare({
@@ -82,7 +82,56 @@ test('setup failures skip checks in clean copies and leave the source uncommitte
   assert.equal(await readFile(join(repo, 'value.txt'), 'utf8'), 'uncommitted');
   assert.equal(report.baseline.setup[0].stdout.trim(), 'committed');
   assert.equal(report.baseline.checks[0].status, 'skipped');
+  assert.equal(report.baseline.checks[0].attempts, undefined);
   assert.equal(report.candidates[0].outcomes[0], 'inconclusive');
+});
+
+test('repeated checks retain ordered evidence and distinguish flaky, stable, and execution failures', async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), 'branch-verdict-attempts-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await git(repo, ['init', '--quiet', '--initial-branch=baseline']);
+  await git(repo, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'Initial']);
+
+  const checks = join(repo, 'checks.json');
+  const nextAttempt = `
+    const fs = require('node:fs');
+    const count = Number(fs.readFileSync('count.txt', 'utf8')) + 1;
+    fs.writeFileSync('count.txt', String(count));
+    if (count === 2) {
+      console.error('Intermittent failure');
+      process.exit(1);
+    }
+    console.log('Passed on attempt', count);
+  `;
+  const config = {
+    setup: [{
+      name: 'Prepare', command: process.execPath,
+      args: ['-e', 'require("node:fs").writeFileSync("count.txt", "0")'],
+    }],
+    checks: [
+      { name: 'Intermittent check', command: process.execPath, args: ['-e', nextAttempt], attempts: 3 },
+      { name: 'Consistent failure', command: process.execPath, args: ['-e', 'process.exit(1)'], attempts: 2 },
+      { name: 'Missing process', command: 'branch-verdict-test-nonexistent-executable', attempts: 2 },
+    ],
+  };
+  await writeFile(checks, JSON.stringify(config));
+  const comparison = {
+    repo, base: 'baseline', candidates: [{ label: 'Candidate', ref: 'baseline' }], checks,
+  };
+  const report = await compare(comparison);
+  const [candidate] = report.candidates;
+  const [flaky, stable, missing] = candidate.checks;
+  assert.equal(flaky.status, 'flaky');
+  assert.deepEqual(flaky.attempts.map(({ status }) => status), ['passed', 'failed', 'passed']);
+  assert.equal(flaky.attempts[1].stderr.trim(), 'Intermittent failure');
+  assert.equal(flaky.attempts[2].stdout.trim(), 'Passed on attempt 3');
+  assert.equal(stable.status, 'failed');
+  assert.equal(missing.status, 'error');
+  assert.deepEqual(candidate.outcomes, ['inconclusive', 'still-failing', 'inconclusive']);
+
+  config.checks[0].attempts = 0;
+  await writeFile(checks, JSON.stringify(config));
+  await assert.rejects(compare(comparison), /checks\[0\]\.attempts must be an integer/);
 });
 
 test('report embeds command output as inert data', async () => {
