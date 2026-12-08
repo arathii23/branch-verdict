@@ -1,8 +1,8 @@
 # Branch Verdict
 
-Branch Verdict helps you decide which of several patches is safe to merge. Give it a baseline, candidate commits, and the commands you use to check behavior. It runs the same checks in clean checkouts, then writes a single offline HTML report with fixes, regressions, logs, and patches. Repeat checks to expose intermittent results, and use a CI gate to block merges when the evidence calls for another review.
+Branch Verdict compares proposed Git changes against a baseline using the same checks. It gives reviewers an interactive, offline report with per-attempt logs and side-by-side evidence. CI can use the same run to block regressions or inconclusive results and produce JUnit XML and a Markdown summary.
 
-![Webhook comparison showing one retry regression and the individual attempts for a passing concurrency check](docs/webhook-review.png)
+![Webhook comparison filtered to a retry regression, with baseline and candidate output side by side](docs/webhook-review.png)
 
 ## Run the demo
 
@@ -20,7 +20,20 @@ Open `out/demo.html`. The demo creates three temporary Git revisions of a webhoo
 | Mark before dispatch | Fixes the duplicate | Suppresses the retry |
 | Track in-flight deliveries | Fixes the duplicate | Passes |
 
-Start with the retry regression. Select its result to read the failing assertion, then inspect each candidate's patch. Select a concurrency result to inspect individual attempts. Choose a candidate and download a Markdown decision that records the commits and check matrix.
+Select **Needs review** to surface the retry regression, then select **Compare baseline** to read the two runs side by side. Switch to **All checks** and select the concurrency result to inspect its three attempts. After reviewing the patches, download a Markdown decision with your selection, reasoning, and the exact commits.
+
+## Install the CLI from a checkout
+
+Create a tarball and install it on the machine where you run comparisons.
+
+```sh
+mkdir -p out
+npm pack --pack-destination out
+npm install --global ./out/branch-verdict-0.3.0.tgz
+branch-verdict --help
+```
+
+The package includes the offline report assets and the webhook demo. From a source checkout, the `npm run demo` and `npm run compare` commands work directly.
 
 ## Compare your own work
 
@@ -55,13 +68,29 @@ Save this example configuration outside the candidate branches and adapt the com
 - Commands run in the revision root and receive each argument separately. `{configDir}` resolves to the directory containing the configuration. Use this for an external contract harness that stays fixed across revisions, as the webhook demo does.
 - The optional `setup` steps run once per checkout. A setup failure skips that revision's checks. Commands default to a 30-second timeout. A timeout, skipped check, or process error makes the comparison inconclusive.
 - Checks run once by default. Set `attempts` from 1 to 20 to repeat a check sequentially in the same checkout. Each attempt starts a fresh process and has its own timeout and logs. A mix of passing and failing runs is marked flaky and makes the comparison inconclusive. A process error or timeout also makes the comparison inconclusive, and the individual results remain available in the report.
+- `--jobs 2` runs up to two revision check pipelines at once, with a supported range of 1 to 8. The default is one. Each checkout still runs setup, checks, and attempts in order. Keep the default when your checks require the same external ports or state across revisions.
 - Exit code zero counts as a pass. A nonzero exit code counts as a failure. Use focused commands for checks you want to review individually. A completed comparison can contain failures and still produce a report successfully.
 - Check commands run with your local user permissions. Clean checkouts separate Git state and files for normal development workflows. Run commands and revisions you trust.
 - The report includes source patches, command arguments, and captured logs. Review those contents before sharing the HTML or JSON. The report opens offline, and exports stay local.
 
 ## Use as a merge check
 
-Add `--gate 'Second proposal'` to the comparison command to check that candidate by label. Branch Verdict writes the report before returning the gate's exit code, so CI can save the evidence even when it blocks the merge.
+Add `--gate 'Second proposal'` to the comparison command to check that candidate by label. Branch Verdict writes all requested reports before returning the gate's exit code. Configure CI to collect those files on failed runs as well.
+
+For example, compare a pull request's merge commit with its base. Fetch both commits before invoking Branch Verdict and set `BASE_SHA` to the pull request's base commit.
+
+```sh
+npm run compare -- \
+  --repo . --base "$BASE_SHA" --candidate 'PR merge=HEAD' \
+  --checks examples/ci/checks.json --jobs 2 --gate 'PR merge' \
+  --output out/pr-review.html --summary out/pr-review.md --junit out/pr-review.xml
+```
+
+| Output | Purpose |
+| --- | --- |
+| HTML | Interactive evidence with patches, commands, and captured logs. |
+| Markdown | Review summary with commits and outcomes. It omits patches, commands, and captured logs. |
+| JUnit XML | CI results for the gated candidate, or for all candidates when there is no gate. Existing baseline failures appear as skipped cases. |
 
 | Exit code | Meaning |
 | --- | --- |
@@ -74,7 +103,7 @@ See the [self-review walkthrough](examples/self-review/README.md) to reproduce t
 
 ## How it works
 
-Branch Verdict resolves each ref to a commit, copies the local Git repository into a temporary directory, and checks out each commit into its own working directory. It runs setup and checks in order, records exit status and bounded output, and compares each result with the baseline. It then adds the Git diff and writes a self-contained report. Temporary checkouts are removed when the run ends.
+Branch Verdict resolves each ref to a commit, copies the local Git repository into a temporary directory, and checks out each commit into its own working directory. It records exit status and bounded output, and classifies each result against the baseline. It then adds the Git diff and writes the requested reports. Temporary checkouts are removed when the run ends.
 
 The webhook demo keeps its behavioral checks outside all three revisions. A candidate can change the receiver while every revision is judged against the same contract. This helps distinguish a real fix from a change that only makes its own tests pass.
 
@@ -82,7 +111,10 @@ The webhook demo keeps its behavioral checks outside all three revisions. A cand
 
 ```sh
 npm test
+npm run verify:package
 ```
+
+The [repository workflow](.github/workflows/ci.yml) runs the tests and offline package installation on macOS and Linux with Node 22 and 24. On pull requests it also runs Branch Verdict against its own base and merge commits, then adds the Markdown result to the workflow summary.
 
 ### Roadmap
 

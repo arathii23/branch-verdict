@@ -1,8 +1,11 @@
+import { readFile, realpath } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { assessGate, renderJunit, renderSummary } from './ci-report.mjs';
 import { compare } from './compare.mjs';
 import { demo } from './demo.mjs';
-import { writeReport } from './report.mjs';
+import { writeArtifact, writeReport } from './report.mjs';
 
 const usage = `Branch Verdict
 
@@ -13,7 +16,12 @@ const usage = `Branch Verdict
 
 Compare committed Git revisions using the same check commands.
 Open the generated HTML file to review the evidence.
-The optional gate returns 2 for regressions or 3 for inconclusive comparisons.`;
+
+  --jobs N             Run up to N revision pipelines at once (1–8, default 1).
+  --summary PATH.md    Write commits and outcomes in Markdown for code review.
+  --junit PATH.xml     Write JUnit XML for CI test reporting.
+  --gate LABEL         Return 2 for regressions or 3 for inconclusive comparisons.
+  --version            Print the installed version.`;
 
 function parseCandidates(values) {
   const labels = new Set(['Baseline']);
@@ -28,19 +36,38 @@ function parseCandidates(values) {
   });
 }
 
-function reportGate(candidates, label) {
-  const { outcomes } = candidates.find((candidate) => candidate.label === label);
-  const regressions = outcomes.filter((outcome) => outcome === 'regressed').length;
-  const inconclusive = outcomes.filter((outcome) => outcome === 'inconclusive').length;
-  const exitCode = regressions ? 2 : inconclusive ? 3 : 0;
-  const verdict = exitCode === 0 ? 'passed' : 'blocked';
-  console.log(`Gate ${verdict} for ${label}: ${regressions} regressed, ${inconclusive} inconclusive.`);
-  return exitCode;
+async function canonicalPath(path) {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return join(await canonicalPath(dirname(path)), basename(path));
+  }
+}
+
+async function validateDestinations(values) {
+  const used = new Map();
+  if (values.checks) used.set(await canonicalPath(resolve(values.checks)), '--checks');
+  for (const [option, extension] of [['output', '.html'], ['summary', '.md'], ['junit', '.xml']]) {
+    const path = values[option];
+    if (path === undefined) continue;
+    if (!path.toLowerCase().endsWith(extension)) {
+      throw new Error(`--${option} must end in ${extension}.`);
+    }
+    const canonical = await canonicalPath(resolve(path));
+    if (used.has(canonical)) throw new Error(`--${option} and ${used.get(canonical)} must use different files.`);
+    used.set(canonical, `--${option}`);
+  }
 }
 
 async function main([action, ...args], signal) {
   if (!action || action === '--help' || action === 'help') {
     console.log(usage);
+    return;
+  }
+  if (action === '--version') {
+    const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    console.log(version);
     return;
   }
   if (!['compare', 'demo'].includes(action)) throw new Error(`Unknown command: ${action}`);
@@ -56,6 +83,9 @@ async function main([action, ...args], signal) {
       candidate: { type: 'string', multiple: true, default: [] },
       checks: { type: 'string' },
       gate: { type: 'string' },
+      jobs: { type: 'string', default: '1' },
+      summary: { type: 'string' },
+      junit: { type: 'string' },
     });
   }
 
@@ -64,7 +94,7 @@ async function main([action, ...args], signal) {
     console.log(usage);
     return;
   }
-  if (!/\.html$/i.test(values.output)) throw new Error('The report output must end in .html.');
+  await validateDestinations(values);
   const progress = (message) => console.log(message);
   const runtime = { signal, progress };
 
@@ -79,14 +109,23 @@ async function main([action, ...args], signal) {
     if (values.gate !== undefined && !candidates.some(({ label }) => label === values.gate)) {
       throw new Error(`--gate must match a candidate label: ${JSON.stringify(values.gate)}`);
     }
-    result = await compare({ ...runtime, ...values, candidates });
+    if (!/^[1-8]$/.test(values.jobs)) throw new Error('--jobs must be an integer from 1 to 8.');
+    result = await compare({ ...runtime, ...values, candidates, jobs: Number(values.jobs) });
+    if (values.gate !== undefined) result.gate = assessGate(result.candidates, values.gate);
   }
 
   signal.throwIfAborted();
   const path = await writeReport(result, values.output);
   console.log(`Report ready at ${pathToFileURL(path).href}`);
+  if (values.summary) await writeArtifact(values.summary, renderSummary(result));
+  if (values.junit) await writeArtifact(values.junit, renderJunit(result));
   signal.throwIfAborted();
-  if (values.gate !== undefined) process.exitCode = reportGate(result.candidates, values.gate);
+  if (result.gate) {
+    const { label, regressions, inconclusive, exitCode } = result.gate;
+    const verdict = exitCode === 0 ? 'passed' : 'blocked';
+    console.log(`Gate ${verdict} for ${label}: ${regressions} regressed, ${inconclusive} inconclusive.`);
+    process.exitCode = exitCode;
+  }
 }
 
 const controller = new AbortController();

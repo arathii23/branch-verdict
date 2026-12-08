@@ -31,9 +31,18 @@
         <h2 id="matrix-title">Check results</h2>
         <p>Select an outcome to inspect its command and output below.</p>
       </div>
+      <div class="check-toolbar">
+        <div class="view-picker" id="check-filter" role="group" aria-label="Filter check results">
+          <button type="button" data-filter="all" aria-pressed="true">All checks</button>
+          <button type="button" data-filter="review" aria-pressed="false">Needs review</button>
+        </div>
+        <input type="search" id="check-search" class="check-search" aria-label="Search check names" placeholder="Search checks">
+      </div>
+      <p class="check-count" id="check-count" role="status"></p>
       <div class="matrix-frame" role="region" aria-label="Check results table" tabindex="0">
         <table id="check-matrix"></table>
       </div>
+      <p class="empty-checks" id="empty-checks" hidden>No checks match these filters.</p>
     </section>
 
     <section class="evidence" id="evidence" aria-labelledby="evidence-title">
@@ -44,6 +53,7 @@
         </div>
         <div class="view-picker" id="view-picker" role="group" aria-label="Evidence view">
           <button type="button" data-view="check" aria-pressed="true">Check output</button>
+          <button type="button" data-view="compare" aria-pressed="false">Compare baseline</button>
           <button type="button" data-view="files" aria-pressed="false">Changed files</button>
           <button type="button" data-view="patch" aria-pressed="false">Patch</button>
         </div>

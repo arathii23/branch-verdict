@@ -1,0 +1,50 @@
+name: Verify Branch Verdict
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branch-verdict-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm test
+      - run: npm run verify:package
+      - name: Compare the pull request against its base
+        if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.node == 24
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          npm run compare -- \
+            --repo . --base "$BASE_SHA" --candidate 'PR merge=HEAD' \
+            --checks examples/ci/checks.json --jobs 2 --gate 'PR merge' \
+            --output out/pr-review.html --summary out/pr-review.md --junit out/pr-review.xml
+      - name: Add the comparison to the job summary
+        if: always() && github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: |
+          if test -f out/pr-review.md; then
+            cat out/pr-review.md >> "$GITHUB_STEP_SUMMARY"
+          fi

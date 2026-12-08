@@ -1,0 +1,8 @@
+{
+  "title": "Branch Verdict pull-request review",
+  "description": "Run the repository's full tests and validate the command-line entry point against both revisions.",
+  "checks": [
+    { "name": "CLI entry point parses", "command": "node", "args": ["--check", "src/cli.mjs"] },
+    { "name": "Comparison behavior", "command": "node", "args": ["--test"], "timeoutMs": 120000 }
+  ]
+}

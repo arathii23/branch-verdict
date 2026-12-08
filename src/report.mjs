@@ -13,14 +13,17 @@ export async function renderReport(result) {
 }
 
 export async function writeReport(result, destination) {
+  return writeArtifact(destination, await renderReport(result));
+}
+
+export async function writeArtifact(destination, content) {
   const target = resolve(destination);
-  const html = await renderReport(result);
   const directory = dirname(target);
   await mkdir(directory, { recursive: true });
   const staging = await mkdtemp(join(directory, '.branch-verdict-'));
   try {
-    const file = join(staging, 'report.html');
-    await writeFile(file, html, { mode: 0o600 });
+    const file = join(staging, 'artifact');
+    await writeFile(file, content, { mode: 0o600 });
     await rename(file, target);
   } finally {
     await rm(staging, { recursive: true, force: true });

@@ -7,6 +7,11 @@ const evidence = document.querySelector('#evidence');
 const evidenceBody = document.querySelector('#evidence-body');
 const evidenceContext = document.querySelector('#evidence-context');
 const viewPicker = document.querySelector('#view-picker');
+const checkFilter = document.querySelector('#check-filter');
+const checkSearch = document.querySelector('#check-search');
+const checkCount = document.querySelector('#check-count');
+const checkMatrix = document.querySelector('#check-matrix');
+const emptyChecks = document.querySelector('#empty-checks');
 
 const outcomes = {
   passed: ['Passed', 'good'],
@@ -67,13 +72,23 @@ function renderReportHeading() {
     dateStyle: 'medium', timeStyle: 'short',
   }).format(new Date(report.createdAt)));
   date.dateTime = report.createdAt;
-  document.querySelector('#report-meta').append(baseline, date);
+  const meta = document.querySelector('#report-meta');
+  meta.append(baseline, date);
+  if (report.gate) {
+    const gate = element('p', '', 'gate-meta');
+    const passed = report.gate.exitCode === 0;
+    gate.append(element('strong', passed ? 'Gate passed' : 'Gate blocked', passed ? 'good' : 'bad'), ` · ${report.gate.label}`);
+    meta.append(gate);
+  }
 }
 
 let selectedRevision = 0;
 let selectedCheck = 0;
 let selectedView = 'check';
+let selectedFilter = 'all';
 const checkButtons = [];
+const checkRows = [];
+const reviewOutcomes = new Set(['regressed', 'inconclusive', 'still-failing']);
 
 function showEvidence(revisionIndex, checkIndex, view, moveFocus = false) {
   selectedRevision = revisionIndex;
@@ -117,8 +132,7 @@ function renderCards() {
 }
 
 function renderMatrix() {
-  const table = document.querySelector('#check-matrix');
-  const header = table.createTHead().insertRow();
+  const header = checkMatrix.createTHead().insertRow();
   const checkHeader = element('th', 'Check');
   checkHeader.scope = 'col';
   header.append(checkHeader);
@@ -129,9 +143,14 @@ function renderMatrix() {
     header.append(cell);
   }
 
-  const body = table.createTBody();
+  const body = checkMatrix.createTBody();
   for (const [checkIndex, check] of report.checks.entries()) {
     const row = body.insertRow();
+    checkRows.push({
+      row,
+      name: check.name.toLowerCase(),
+      needsReview: report.candidates.some(({ outcomes }) => reviewOutcomes.has(outcomes[checkIndex])),
+    });
     const title = element('th', check.name);
     title.scope = 'row';
     row.append(title);
@@ -148,6 +167,24 @@ function renderMatrix() {
       return button;
     }));
   }
+}
+
+function filterChecks() {
+  const query = checkSearch.value.trim().toLowerCase();
+  const reviewOnly = selectedFilter === 'review';
+  let visible = 0;
+  for (const { row, name, needsReview } of checkRows) {
+    const matches = name.includes(query) && (!reviewOnly || needsReview);
+    row.hidden = !matches;
+    if (matches) visible++;
+  }
+
+  for (const button of checkFilter.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === selectedFilter));
+  }
+  checkMatrix.parentElement.hidden = visible === 0;
+  emptyChecks.hidden = visible > 0;
+  checkCount.textContent = query || reviewOnly ? `Showing ${visible} of ${checkRows.length} checks` : '';
 }
 
 function addOutput(container, name, output, truncated) {
@@ -171,10 +208,11 @@ function addRunDetails(container, step, result) {
   addOutput(container, 'stderr', result.stderr, result.stderrTruncated);
 }
 
-function addResult(container, step, result) {
+function addResult(container, step, result, showName = true) {
   const [label, color] = outcomes[result.status];
   const title = element('div', '', 'result-title');
-  title.append(element('h3', step.name), element('span', label, color));
+  if (showName) title.append(element('h3', step.name));
+  title.append(element('span', label, color));
   container.append(title, element('code', commandText(step), 'command'));
 
   if (!result.attempts) {
@@ -199,18 +237,32 @@ function addResult(container, step, result) {
   }
 }
 
-function renderCheck(revision) {
+function renderCheck(revision, container = evidenceBody, showName = true) {
   const result = revision.checks[selectedCheck];
-  addResult(evidenceBody, report.checks[selectedCheck], result);
+  addResult(container, report.checks[selectedCheck], result, showName);
   if (result.status === 'skipped') {
     const setupIndex = revision.setup.length - 1;
     const detail = element('details');
     detail.append(element('summary', 'Show setup failure', 'command'));
     addResult(detail, report.setup[setupIndex], revision.setup[setupIndex]);
-    evidenceBody.append(detail);
+    container.append(detail);
   } else if (!result.attempts && !result.stdout && !result.stderr) {
-    evidenceBody.append(element('p', 'The command produced no output.', 'evidence-note'));
+    container.append(element('p', 'The command produced no output.', 'evidence-note'));
   }
+}
+
+function renderComparison(revision) {
+  evidenceContext.textContent = report.checks[selectedCheck].name;
+  const comparison = element('div', '', 'comparison');
+  for (const current of [report.baseline, revision]) {
+    const panel = element('article', '', 'comparison-revision');
+    const heading = element('div', '', 'comparison-heading');
+    heading.append(element('h3', current.label), commitLabel(current, 'commit'));
+    panel.append(heading);
+    renderCheck(current, panel, false);
+    comparison.append(panel);
+  }
+  evidenceBody.append(comparison);
 }
 
 function renderFiles(diff) {
@@ -243,6 +295,7 @@ function renderPatch(diff) {
   }
   const patch = element('pre', '', 'output patch');
   patch.tabIndex = 0;
+  patch.setAttribute('role', 'region');
   patch.setAttribute('aria-label', 'Git patch');
   const lines = diff.patch.replace(/\n$/, '').split('\n');
   for (const line of lines) {
@@ -268,13 +321,15 @@ function renderEvidence() {
   }
   for (const [index, check] of checkButtons.entries()) {
     for (const [revisionIndex, button] of check.entries()) {
-      const pressed = selectedView === 'check' && index === selectedCheck && revisionIndex === selectedRevision;
+      const showsCheck = selectedView === 'check' || selectedView === 'compare';
+      const pressed = showsCheck && index === selectedCheck && revisionIndex === selectedRevision;
       button.setAttribute('aria-pressed', String(pressed));
     }
   }
 
   if (selectedView === 'files') renderFiles(revision.diff);
   else if (selectedView === 'patch') renderPatch(revision.diff);
+  else if (selectedView === 'compare') renderComparison(revision);
   else renderCheck(revision);
 }
 
@@ -332,6 +387,13 @@ document.querySelector('#export-json').addEventListener('click', () => {
 for (const button of viewPicker.querySelectorAll('button')) {
   button.addEventListener('click', () => showEvidence(selectedRevision, selectedCheck, button.dataset.view));
 }
+for (const button of checkFilter.querySelectorAll('button')) {
+  button.addEventListener('click', () => {
+    selectedFilter = button.dataset.filter;
+    filterChecks();
+  });
+}
+checkSearch.addEventListener('input', filterChecks);
 
 renderReportHeading();
 renderCards();

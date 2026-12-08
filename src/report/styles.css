@@ -17,9 +17,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; color: var(--text); background: var(--background); }
-button, select, textarea { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
-button:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -45,8 +45,9 @@ main { padding-block: 52px 64px; }
 .report-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; }
 h1 { font-size: clamp(32px, 5.8vw, 60px); font-weight: 700; line-height: 1.04; letter-spacing: -.06em; overflow-wrap: anywhere; }
 .intro { max-width: 660px; margin-top: 14px; color: var(--muted); font-size: 16px; line-height: 1.55; }
-.report-meta { display: grid; flex: none; gap: 8px; padding: 12px 0 10px 16px; border-left: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.report-meta { display: grid; flex: none; max-width: 220px; gap: 8px; padding: 12px 0 10px 16px; border-left: 1px solid var(--line); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .report-meta code { margin-left: 6px; color: var(--text); }
+.gate-meta strong { font-weight: 650; }
 .candidate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; margin-top: 29px; }
 .candidate-card { display: flex; flex-direction: column; gap: 16px; padding: 17px 19px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .candidate-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -62,6 +63,12 @@ h1 { font-size: clamp(32px, 5.8vw, 60px); font-weight: 700; line-height: 1.04; l
 .matrix-section { margin-top: 36px; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 13px; gap: 10px; }
 .section-heading p, .decision p, .evidence-context { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.check-toolbar { display: flex; align-items: stretch; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 9px; }
+.check-search { min-height: 40px; width: min(100%, 235px); padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--text); background: var(--surface-inset); font-size: 13px; }
+.check-search::placeholder { color: var(--muted); }
+.check-count { color: var(--muted); font-size: 12px; }
+.check-count:not(:empty) { margin-bottom: 9px; }
+.empty-checks { padding: 18px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: var(--surface); font-size: 13px; }
 .matrix-frame { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 table { width: 100%; border-spacing: 0; text-align: left; }
 #check-matrix { min-width: 580px; }
@@ -89,6 +96,9 @@ tbody th { font-weight: 580; line-height: 1.4; }
 .view-picker button:hover { color: var(--text); }
 .view-picker button[aria-pressed="true"] { color: var(--text); background: #2b3a46; }
 .evidence-body { padding: 17px 19px; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.comparison-revision { min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 7px; }
+.comparison-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; overflow-wrap: anywhere; }
 .result-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px 14px; }
 .result-title span { font-size: 12px; font-weight: 650; }
 .result-meta { margin-top: 8px; color: var(--muted); font-size: 13px; }
@@ -131,6 +141,7 @@ tbody th { font-weight: 580; line-height: 1.4; }
   .candidate-grid { margin-top: 20px; }
   #check-matrix tr > :first-child { position: sticky; left: 0; width: 145px; min-width: 145px; box-shadow: 1px 0 var(--line); }
   #check-matrix tbody th { background: var(--surface); }
+  .comparison { grid-template-columns: 1fr; }
   .decision { grid-template-columns: 1fr; gap: 16px; }
   .detail-table th:first-child { width: 58%; }
   .detail-table :is(th, td) { padding-inline: 6px; }

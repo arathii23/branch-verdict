@@ -133,9 +133,7 @@ function summarizeAttempts(attempts) {
   };
 }
 
-async function runRevision(repo, workspace, revision, config, signal) {
-  await git(repo, ['worktree', 'add', '--quiet', '--detach', workspace, revision.commit], signal);
-
+async function runRevision(workspace, revision, config, signal) {
   function runStep(step) {
     const expand = (arg) => arg.replaceAll('{configDir}', config.directory);
     return runProcess(expand(step.command), step.args.map(expand), {
@@ -171,12 +169,50 @@ async function runRevision(repo, workspace, revision, config, signal) {
   return { ...revision, setup, checks };
 }
 
+async function runRevisions(repo, scratch, revisions, config, jobs, signal, progress) {
+  const workspaces = [];
+  for (const [index, revision] of revisions.entries()) {
+    const workspace = join(scratch, `revision-${index}`);
+    await git(repo, ['worktree', 'add', '--quiet', '--detach', workspace, revision.commit], signal);
+    workspaces.push(workspace);
+  }
+
+  const stop = new AbortController();
+  const workerSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  const results = Array(revisions.length);
+  let next = 0;
+
+  async function worker() {
+    try {
+      while (next < revisions.length) {
+        workerSignal.throwIfAborted();
+        const index = next++;
+        const revision = revisions[index];
+        progress(`Running checks for ${revision.label} (${revision.commit.slice(0, 8)})`);
+        results[index] = await runRevision(workspaces[index], revision, config, workerSignal);
+      }
+    } catch (error) {
+      stop.abort(error);
+      throw error;
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(jobs, revisions.length) }, worker);
+  const settled = await Promise.allSettled(workers);
+  const failure = settled.find(({ status }) => status === 'rejected');
+  if (failure) throw failure.reason;
+  return results;
+}
+
 async function resolveRevision(source, label, ref, signal) {
   const resolved = await git(source, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], signal);
   return { label, ref, commit: resolved.stdout.trim() };
 }
 
-export async function compare({ repo, base, candidates, checks, signal, progress = () => {} }) {
+export async function compare({ repo, base, candidates, checks, jobs = 1, signal, progress = () => {} }) {
+  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 8) {
+    throw new Error('Jobs must be an integer from 1 to 8.');
+  }
   const config = await readConfig(checks);
   const source = (await git(resolve(repo), ['rev-parse', '--show-toplevel'], signal)).stdout.replace(/\r?\n$/, '');
   const baselineRevision = await resolveRevision(source, 'Baseline', base, signal);
@@ -189,14 +225,9 @@ export async function compare({ repo, base, candidates, checks, signal, progress
   try {
     const sandboxRepo = join(scratch, 'repository');
     await git(scratch, ['clone', '--quiet', '--no-checkout', '--no-hardlinks', '--', source, sandboxRepo], signal);
-    const completed = [];
-    for (const [index, revision] of [baselineRevision, ...revisions].entries()) {
-      progress(`Running checks for ${revision.label} (${revision.commit.slice(0, 8)})`);
-      const result = await runRevision(sandboxRepo, join(scratch, `revision-${index}`), revision, config, signal);
-      completed.push(result);
-    }
-
-    const [baseline, ...results] = completed;
+    const [baseline, ...results] = await runRevisions(
+      sandboxRepo, scratch, [baselineRevision, ...revisions], config, jobs, signal, progress,
+    );
     for (const candidate of results) {
       candidate.diff = await readDiff(sandboxRepo, baseline.commit, candidate.commit, signal);
       candidate.outcomes = candidate.checks.map((result, index) => (

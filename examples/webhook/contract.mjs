@@ -76,4 +76,10 @@ const scenarios = {
 
 const scenario = process.argv[2];
 assert(Object.hasOwn(scenarios, scenario), `Unknown scenario: ${scenario}`);
-await scenarios[scenario]();
+try {
+  await scenarios[scenario]();
+} catch (error) {
+  if (error.code !== 'ERR_ASSERTION') throw error;
+  console.error(error.message);
+  process.exitCode = 1;
+}
