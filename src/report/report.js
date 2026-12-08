@@ -1,0 +1,313 @@
+'use strict';
+
+const report = JSON.parse(document.querySelector('#report-data').textContent);
+const revisions = [report.baseline, ...report.candidates];
+const candidateSelect = document.querySelector('#decision-candidate');
+const evidence = document.querySelector('#evidence');
+const evidenceBody = document.querySelector('#evidence-body');
+const evidenceContext = document.querySelector('#evidence-context');
+const viewPicker = document.querySelector('#view-picker');
+
+const outcomes = {
+  passed: ['Passed', 'good'],
+  failed: ['Failed', 'bad'],
+  timeout: ['Timed out', 'warn'],
+  error: ['Could not run', 'warn'],
+  skipped: ['Skipped', 'warn'],
+  fixed: ['Fixed', 'good'],
+  regressed: ['Regressed', 'bad'],
+  'still-passing': ['Still passing', 'neutral'],
+  'still-failing': ['Still failing', 'bad'],
+  inconclusive: ['Inconclusive', 'warn'],
+};
+
+function element(tag, content = '', className = '') {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = content;
+  return node;
+}
+
+function commitLabel(revision, className = '') {
+  const commit = element('code', revision.commit.slice(0, 8), className);
+  commit.title = `${revision.ref} · ${revision.commit}`;
+  return commit;
+}
+
+function download(filename, type, content) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const anchor = element('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function commandText(step) {
+  return [step.command, ...step.args].map((argument, index) => (
+    index === 0 && !/\s/.test(argument) ? argument : JSON.stringify(argument)
+  )).join(' ');
+}
+
+function renderReportHeading() {
+  document.title = `${report.title} · Branch Verdict`;
+  document.querySelector('#report-title').textContent = report.title;
+  if (report.description) {
+    const description = document.querySelector('#report-description');
+    description.textContent = report.description;
+    description.hidden = false;
+  }
+
+  const baseline = element('p', 'Baseline');
+  baseline.append(commitLabel(report.baseline));
+  const date = element('time', new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium', timeStyle: 'short',
+  }).format(new Date(report.createdAt)));
+  date.dateTime = report.createdAt;
+  document.querySelector('#report-meta').append(baseline, date);
+}
+
+let selectedRevision = 0;
+let selectedCheck = 0;
+let selectedView = 'check';
+const checkButtons = [];
+
+function showEvidence(revisionIndex, checkIndex, view, moveFocus = false) {
+  selectedRevision = revisionIndex;
+  selectedCheck = checkIndex;
+  selectedView = view;
+  renderEvidence();
+  if (moveFocus) {
+    evidence.scrollIntoView({ block: 'start' });
+    viewPicker.querySelector(`[data-view="${view}"]`).focus({ preventScroll: true });
+  }
+}
+
+function renderCards() {
+  const grid = document.querySelector('#candidate-grid');
+  for (const [index, candidate] of report.candidates.entries()) {
+    const card = element('article', '', 'candidate-card');
+    const top = element('div', '', 'candidate-top');
+    top.append(element('h3', candidate.label), commitLabel(candidate));
+
+    const bottom = element('div', '', 'candidate-bottom');
+    const stats = element('div', '', 'candidate-stats');
+    for (const [status, label, color] of [
+      ['fixed', 'fixed', 'good'], ['regressed', 'regressed', 'bad'],
+      ['still-failing', 'still failing', 'bad'], ['inconclusive', 'inconclusive', 'warn'],
+    ]) {
+      const count = candidate.outcomes.filter((outcome) => outcome === status).length;
+      if (count === 0 && (status === 'inconclusive' || status === 'still-failing')) continue;
+      const stat = element('span', '', 'stat');
+      stat.append(element('strong', count, count ? color : 'neutral'), ` ${label}`);
+      stats.append(stat);
+    }
+
+    const patchLink = element('button', 'View patch ↗', 'link-button');
+    patchLink.type = 'button';
+    patchLink.setAttribute('aria-label', `View patch for ${candidate.label}`);
+    patchLink.addEventListener('click', () => showEvidence(index + 1, selectedCheck, 'patch', true));
+    bottom.append(stats, patchLink);
+    card.append(top, bottom);
+    grid.append(card);
+  }
+}
+
+function renderMatrix() {
+  const table = document.querySelector('#check-matrix');
+  const header = table.createTHead().insertRow();
+  const checkHeader = element('th', 'Check');
+  checkHeader.scope = 'col';
+  header.append(checkHeader);
+  for (const revision of revisions) {
+    const cell = element('th', revision.label);
+    cell.scope = 'col';
+    cell.append(commitLabel(revision, 'commit'));
+    header.append(cell);
+  }
+
+  const body = table.createTBody();
+  for (const [checkIndex, check] of report.checks.entries()) {
+    const row = body.insertRow();
+    const title = element('th', check.name);
+    title.scope = 'row';
+    row.append(title);
+
+    checkButtons.push(revisions.map((revision, revisionIndex) => {
+      const outcome = revision.outcomes?.[checkIndex] ?? revision.checks[checkIndex].status;
+      const [label, color] = outcomes[outcome];
+      const button = element('button', label, `outcome ${color}`);
+      button.type = 'button';
+      button.setAttribute('aria-label', `${check.name} · ${revision.label} · ${label}`);
+      button.setAttribute('aria-controls', 'evidence-body');
+      button.addEventListener('click', () => showEvidence(revisionIndex, checkIndex, 'check'));
+      row.insertCell().append(button);
+      return button;
+    }));
+  }
+}
+
+function addOutput(container, name, output, truncated) {
+  if (!output && !truncated) return;
+  const label = truncated ? `${name} · truncated` : name;
+  const content = element('pre', output, 'output');
+  content.tabIndex = 0;
+  content.setAttribute('aria-label', label);
+  container.append(element('p', label, 'log-label'), content);
+}
+
+function addResult(container, step, result) {
+  const [label, color] = outcomes[result.status];
+  const title = element('div', '', 'result-title');
+  title.append(element('h3', step.name), element('span', label, color));
+  container.append(title);
+  const details = [];
+  if (result.durationMs !== undefined) details.push(`${result.durationMs} ms`);
+  if (result.exitCode != null && result.exitCode >= 0) details.push(`Exit ${result.exitCode}`);
+  if (result.exitSignal) details.push(result.exitSignal);
+  if (result.status === 'timeout') details.push(`Limit ${step.timeoutMs} ms`);
+  if (details.length) container.append(element('p', details.join(' · '), 'result-meta'));
+  if (result.error) container.append(element('p', result.error, 'blocker'));
+  container.append(element('code', commandText(step), 'command'));
+  addOutput(container, 'stdout', result.stdout, result.stdoutTruncated);
+  addOutput(container, 'stderr', result.stderr, result.stderrTruncated);
+}
+
+function renderCheck(revision) {
+  const result = revision.checks[selectedCheck];
+  addResult(evidenceBody, report.checks[selectedCheck], result);
+  if (result.status === 'skipped') {
+    const setupIndex = revision.setup.length - 1;
+    const detail = element('details');
+    detail.append(element('summary', 'Show setup failure', 'command'));
+    addResult(detail, report.setup[setupIndex], revision.setup[setupIndex]);
+    evidenceBody.append(detail);
+  } else if (!result.stdout && !result.stderr) {
+    evidenceBody.append(element('p', 'The command produced no output.', 'evidence-note'));
+  }
+}
+
+function renderFiles(diff) {
+  if (diff.files.length === 0 && !diff.filesTruncated) {
+    evidenceBody.append(element('p', 'No files differ from the baseline.', 'evidence-note'));
+    return;
+  }
+  const table = element('table', '', 'detail-table');
+  const head = table.createTHead().insertRow();
+  for (const label of ['File', 'Added', 'Removed']) {
+    const cell = element('th', label);
+    cell.scope = 'col';
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const file of diff.files) {
+    const row = body.insertRow();
+    row.insertCell().append(element('code', file.path));
+    row.insertCell().append(element('span', file.added ?? 'Binary', 'good'));
+    row.insertCell().append(element('span', file.removed ?? 'Binary', 'bad'));
+  }
+  evidenceBody.append(table);
+  if (diff.filesTruncated) evidenceBody.append(element('p', 'The file list reached the capture limit.', 'evidence-note'));
+}
+
+function renderPatch(diff) {
+  if (!diff.patch) {
+    evidenceBody.append(element('p', 'No patch to display.', 'evidence-note'));
+    return;
+  }
+  const patch = element('pre', '', 'output patch');
+  patch.tabIndex = 0;
+  patch.setAttribute('aria-label', 'Git patch');
+  const lines = diff.patch.replace(/\n$/, '').split('\n');
+  for (const line of lines) {
+    let color = '';
+    if (/^(diff |index |--- |\+\+\+ |@@)/.test(line)) color = 'hunk';
+    else if (line.startsWith('+')) color = 'added';
+    else if (line.startsWith('-')) color = 'removed';
+    const entry = element('span', `${line}\n`, color);
+    patch.append(entry);
+  }
+  evidenceBody.append(patch);
+  if (diff.patchTruncated) evidenceBody.append(element('p', 'The patch reached the capture limit.', 'evidence-note'));
+}
+
+function renderEvidence() {
+  const revision = revisions[selectedRevision];
+  evidenceContext.replaceChildren(`${revision.label} · `, commitLabel(revision, 'commit'));
+  evidenceBody.replaceChildren();
+  viewPicker.hidden = selectedRevision === 0;
+
+  for (const button of viewPicker.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.view === selectedView));
+  }
+  for (const [index, check] of checkButtons.entries()) {
+    for (const [revisionIndex, button] of check.entries()) {
+      const pressed = selectedView === 'check' && index === selectedCheck && revisionIndex === selectedRevision;
+      button.setAttribute('aria-pressed', String(pressed));
+    }
+  }
+
+  if (selectedView === 'files') renderFiles(revision.diff);
+  else if (selectedView === 'patch') renderPatch(revision.diff);
+  else renderCheck(revision);
+}
+
+function markdownText(value) {
+  return value.replace(/\s+/g, ' ').trim().replace(/[\\`*_{}\[\]<>()#+.!|]/g, '\\$&');
+}
+
+function renderDecision() {
+  const placeholder = element('option', 'Choose a candidate');
+  placeholder.value = '';
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  candidateSelect.append(placeholder);
+  for (const [index, candidate] of report.candidates.entries()) {
+    const option = element('option', candidate.label);
+    option.value = index;
+    candidateSelect.append(option);
+  }
+  const defer = element('option', 'Defer decision');
+  defer.value = 'defer';
+  candidateSelect.append(defer);
+
+  document.querySelector('#decision-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const candidate = report.candidates[candidateSelect.value];
+    const decision = candidate ? `Selected **${markdownText(candidate.label)}**` : 'Decision deferred';
+    const notes = document.querySelector('#decision-notes').value.trim();
+    const rows = report.checks.map((check, index) => {
+      const labels = revisions.map((revision) => outcomes[revision.outcomes?.[index] ?? revision.checks[index].status][0]);
+      return `| ${[markdownText(check.name), ...labels].join(' | ')} |`;
+    });
+    const markdown = [
+      `# ${markdownText(report.title)}`, '', decision, '', `Evidence generated ${report.createdAt}.`, '',
+      ...(notes ? ['## Reasoning', '', notes, ''] : []),
+      '## Revisions', '',
+      ...revisions.map((revision) => `- ${markdownText(revision.label)} \`${revision.commit}\``), '',
+      '## Checks', '',
+      `| Check | ${revisions.map((revision) => markdownText(revision.label)).join(' | ')} |`,
+      `| ${Array(revisions.length + 1).fill('---').join(' | ')} |`,
+      ...rows, '',
+    ].join('\n');
+    download('branch-verdict-decision.md', 'text/markdown;charset=utf-8', markdown);
+  });
+}
+
+document.querySelector('#export-json').addEventListener('click', () => {
+  download('branch-verdict-evidence.json', 'application/json', `${JSON.stringify(report, null, 2)}\n`);
+});
+for (const button of viewPicker.querySelectorAll('button')) {
+  button.addEventListener('click', () => showEvidence(selectedRevision, selectedCheck, button.dataset.view));
+}
+
+renderReportHeading();
+renderCards();
+renderMatrix();
+renderDecision();
+
+const regression = report.candidates.findIndex((candidate) => candidate.outcomes.includes('regressed'));
+if (regression === -1) showEvidence(0, 0, 'check');
+else showEvidence(regression + 1, report.candidates[regression].outcomes.indexOf('regressed'), 'check');

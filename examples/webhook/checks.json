@@ -1,0 +1,11 @@
+{
+  "title": "Webhook delivery retry",
+  "description": "Concurrent webhook retries can dispatch the same event twice. Compare two fixes while preserving the ability to retry a failed delivery.",
+  "checks": [
+    { "name": "Process a new event", "command": "node", "args": ["{configDir}/contract.mjs", "initial"] },
+    { "name": "Ignore a completed duplicate", "command": "node", "args": ["{configDir}/contract.mjs", "completed"] },
+    { "name": "Dispatch concurrent duplicates once", "command": "node", "args": ["{configDir}/contract.mjs", "concurrent"] },
+    { "name": "Retry after a dispatch failure", "command": "node", "args": ["{configDir}/contract.mjs", "retry"] },
+    { "name": "Keep unrelated events independent", "command": "node", "args": ["{configDir}/contract.mjs", "independent"] }
+  ]
+}

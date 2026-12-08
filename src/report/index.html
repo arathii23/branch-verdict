@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Branch Verdict</title>
+  <style><!-- STYLES --></style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-content">
+      <div class="wordmark"><span class="mark" aria-hidden="true"></span>Branch Verdict</div>
+      <button class="button button-quiet" id="export-json" type="button">Export evidence <span aria-hidden="true">↓</span></button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="report-heading" aria-labelledby="report-title">
+      <div>
+        <h1 id="report-title"></h1>
+        <p class="intro" id="report-description" hidden></p>
+      </div>
+      <div class="report-meta" id="report-meta"></div>
+    </section>
+
+    <section class="candidate-grid" id="candidate-grid" aria-label="Candidate summaries"></section>
+
+    <section class="matrix-section" aria-labelledby="matrix-title">
+      <div class="section-heading">
+        <h2 id="matrix-title">Check results</h2>
+        <p>Select an outcome to inspect its command and output below.</p>
+      </div>
+      <div class="matrix-frame" role="region" aria-label="Check results table" tabindex="0">
+        <table id="check-matrix"></table>
+      </div>
+    </section>
+
+    <section class="evidence" id="evidence" aria-labelledby="evidence-title">
+      <div class="evidence-header">
+        <div>
+          <h2 id="evidence-title">Evidence</h2>
+          <p class="evidence-context" id="evidence-context" aria-live="polite"></p>
+        </div>
+        <div class="view-picker" id="view-picker" role="group" aria-label="Evidence view">
+          <button type="button" data-view="check" aria-pressed="true">Check output</button>
+          <button type="button" data-view="files" aria-pressed="false">Changed files</button>
+          <button type="button" data-view="patch" aria-pressed="false">Patch</button>
+        </div>
+      </div>
+      <div class="evidence-body" id="evidence-body"></div>
+    </section>
+
+    <section class="decision" aria-labelledby="decision-title">
+      <div>
+        <h2 id="decision-title">Record a decision</h2>
+        <p>Save your selection and reasoning as Markdown with the commits and check results.</p>
+      </div>
+      <form id="decision-form">
+        <div class="field">
+          <label for="decision-candidate">Candidate</label>
+          <select id="decision-candidate" required></select>
+        </div>
+        <div class="field">
+          <label for="decision-notes">Reasoning <span>(optional)</span></label>
+          <textarea id="decision-notes" rows="3" placeholder="Explain the trade-off or what needs another look."></textarea>
+        </div>
+        <button class="button button-primary" type="submit">Download decision <span aria-hidden="true">↓</span></button>
+      </form>
+    </section>
+  </main>
+
+  <script id="report-data" type="application/json"><!-- DATA --></script>
+  <script><!-- SCRIPT --></script>
+</body>
+</html>
