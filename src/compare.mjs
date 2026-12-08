@@ -13,6 +13,12 @@ const knownOutcomes = new Set(['passed', 'failed']);
 const maximumTimeout = 2_147_483_647;
 const maximumAttempts = 20;
 
+function rejectUnknownOptions(value, allowed, location) {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new Error(`Unknown option ${location}.${key}.`);
+  }
+}
+
 export async function git(cwd, args, signal, limit = 131_072) {
   const result = await runProcess('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd, signal, timeoutMs: 120_000, env: gitEnv, limit,
@@ -33,6 +39,7 @@ function parseSteps(steps, section) {
     if (!step || typeof step !== 'object' || Array.isArray(step)) {
       throw new Error(`${location} must be an object.`);
     }
+    rejectUnknownOptions(step, ['name', 'command', 'args', 'timeoutMs', 'attempts'], location);
 
     const { name, command, args = [], timeoutMs = 30_000 } = step;
     if (typeof name !== 'string' || !name.trim() || names.has(name.trim())) {
@@ -70,6 +77,12 @@ async function readConfig(file) {
   }
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     throw new Error('The check configuration must be a JSON object.');
+  }
+  rejectUnknownOptions(config, ['title', 'description', 'setup', 'checks'], 'config');
+  for (const key of ['title', 'description']) {
+    if (Object.hasOwn(config, key) && typeof config[key] !== 'string') {
+      throw new Error(`config.${key} must be a string.`);
+    }
   }
 
   const checks = parseSteps(config.checks, 'checks');

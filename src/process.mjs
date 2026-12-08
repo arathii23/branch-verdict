@@ -49,6 +49,9 @@ export function runProcess(command, args, {
     }, timeoutMs);
     signal?.addEventListener('abort', terminate, { once: true });
 
+    // Reap background children as soon as the command exits, including children
+    // that keep the command's output pipes open.
+    if (processGroups) child.once('exit', terminate);
     child.on('error', (error) => { spawnError = error.message; });
     child.on('close', (exitCode, exitSignal) => {
       clearTimeout(timer);

@@ -29,7 +29,7 @@ Create a tarball and install it on the machine where you run comparisons.
 ```sh
 mkdir -p out
 npm pack --pack-destination out
-npm install --global ./out/branch-verdict-0.3.0.tgz
+npm install --global ./out/branch-verdict-0.3.1.tgz
 branch-verdict --help
 ```
 
@@ -67,6 +67,7 @@ Save this example configuration outside the candidate branches and adapt the com
 
 - Commands run in the revision root and receive each argument separately. `{configDir}` resolves to the directory containing the configuration. Use this for an external contract harness that stays fixed across revisions, as the webhook demo does.
 - The optional `setup` steps run once per checkout. A setup failure skips that revision's checks. Commands default to a 30-second timeout. A timeout, skipped check, or process error makes the comparison inconclusive.
+- Background processes in a command's process group are terminated when the command finishes, times out, or is cancelled. Checks that need a local server should start and exercise it within the same command. Configuration validation rejects unknown settings so a spelling error cannot silently disable repeated checks or a timeout.
 - Checks run once by default. Set `attempts` from 1 to 20 to repeat a check sequentially in the same checkout. Each attempt starts a fresh process and has its own timeout and logs. A mix of passing and failing runs is marked flaky and makes the comparison inconclusive. A process error or timeout also makes the comparison inconclusive, and the individual results remain available in the report.
 - `--jobs 2` runs up to two revision check pipelines at once, with a supported range of 1 to 8. The default is one. Each checkout still runs setup, checks, and attempts in order. Keep the default when your checks require the same external ports or state across revisions.
 - Exit code zero counts as a pass. A nonzero exit code counts as a failure. Use focused commands for checks you want to review individually. A completed comparison can contain failures and still produce a report successfully.
@@ -106,6 +107,8 @@ See the [self-review walkthrough](examples/self-review/README.md) to reproduce t
 Branch Verdict resolves each ref to a commit, copies the local Git repository into a temporary directory, and checks out each commit into its own working directory. It records exit status and bounded output, and classifies each result against the baseline. It then adds the Git diff and writes the requested reports. Temporary checkouts are removed when the run ends.
 
 The webhook demo keeps its behavioral checks outside all three revisions. A candidate can change the receiver while every revision is judged against the same contract. This helps distinguish a real fix from a change that only makes its own tests pass.
+
+The [design notes](docs/design.md) explain execution boundaries, result classification, and operational limits.
 
 ## Development
 

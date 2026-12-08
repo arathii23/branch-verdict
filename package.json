@@ -1,11 +1,11 @@
 {
   "name": "branch-verdict",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Compare candidate Git revisions with reproducible checks and review evidence",
   "bin": {"branch-verdict": "bin/branch-verdict.mjs"},
-  "files": ["bin", "src", "examples", "docs/webhook-review.png"],
+  "files": ["bin", "src", "examples", "docs"],
   "engines": {"node": ">=22"},
   "scripts": {
     "demo": "node src/cli.mjs demo",
